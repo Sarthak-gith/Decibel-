@@ -225,3 +225,6 @@ __marimo__/
 /web/.next/
 # Runtime-exported pretrained weights; never commit model assets.
 engine/assets/
+# Local inference validation copy and runtime telemetry.
+/.p1_truevoice_validation/
+/logs/

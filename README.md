@@ -1,169 +1,83 @@
-# 🔊 Decibel
+# DECIBEL
 
-### AI-Powered Voice Deepfake Detection
+DECIBEL is an experimental browser dashboard and local service for screening live audio for signs of synthetic speech. It streams microphone or shared-tab audio to a local Gemma 4 audio-tower model and displays a rolling fake-voice score.
 
-**Decibel** is an AI-powered voice authenticity project designed to help identify AI-generated and manipulated speech. By analyzing audio signals and learning patterns associated with synthetic voices, Decibel aims to make voice-based fraud easier to detect and understand.
+**Treat the result as an experimental signal, not proof of identity.** The current exported model has not been validated on a representative real-world test set. A high score can be a false positive.
 
-Built for the **Android Club VIT Chennai Hacktoberfest 2026 Hack Day — Best Use of Gemma 4** track.
+## What is in this repository
 
----
+- `web/` — Next.js dashboard with live audio, scripted mock demo, recorded replay, risk timeline, event feed, and incident export.
+- `server/` — FastAPI WebSocket service. It receives 16 kHz mono PCM, evaluates rolling audio windows, and sends scores to the dashboard.
+- `engine/` — local Gemma audio tower and classifier wrapper. Model assets are installed separately and are excluded from Git.
+- `scripts/` — import/export, parity, and labeled-pack evaluation utilities.
+- `notebooks/` — original TrueVoice training/demo notebooks and an ASVspoof evaluation-preparation notebook.
+- `tools/` — WebSocket helpers and telemetry replay.
+- `shared/protocol.md` — browser/server audio and message contract.
 
-## 🎯 The Problem
+The older Colab Gradio demo is in `notebooks/truevoice_demo.ipynb`; it is separate from the current DECIBEL dashboard.
 
-AI-generated voices are becoming increasingly realistic, making voice cloning and impersonation harder to recognize. These technologies can be misused for fraudulent calls, identity impersonation, and social engineering attacks.
+## Run locally on Windows
 
-Traditional detection approaches can struggle to generalize across different recording conditions, audio compression, and voice-generation techniques.
+### 1. Install the Python service and model assets
 
-Decibel aims to address this challenge through AI-driven audio analysis and accessible voice authenticity checks.
+Use the Python and ML package versions documented in [engine/README.md](engine/README.md). The real engine expects the exported bundle `decibel_truevoice_assets.zip`, supplied separately from Git. After installing the documented dependencies, import the bundle from the repository root:
 
-## ✨ Project Goals
-
-- **Voice authenticity detection** — Analyze audio to help distinguish genuine speech from AI-generated or manipulated voices.
-- **AI-powered analysis** — Build on audio representations learned by modern machine learning models.
-- **Practical usability** — Work toward a straightforward interface for submitting audio and understanding detection results.
-- **Modular architecture** — Keep audio processing, machine learning inference, backend services, and the user interface independently maintainable.
-- **Responsible results** — Communicate model predictions clearly without treating them as absolute proof of authenticity.
-
-## 🧠 Technology
-
-Decibel builds on the TrueVoice research baseline and explores the use of Google's Gemma 4 audio encoder for voice deepfake detection.
-
-| Component | Technology |
-|---|---|
-| Audio intelligence | Google Gemma 4 E4B audio encoder |
-| Classification | Lightweight neural classification head |
-| Machine learning | Python, PyTorch, Hugging Face Transformers |
-| Audio processing | Audio preprocessing and feature extraction |
-| Application | Modular frontend and backend architecture |
-
-The final application stack and integration details will follow the implementation in this repository.
-
-## 🏗️ High-Level Architecture
-
-```text
-          Audio Input
-               |
-               v
-       Audio Preprocessing
-               |
-               v
-      Audio Feature Extraction
-               |
-               v
-       Gemma 4 Audio Encoder
-               |
-               v
-       Classification Engine
-               |
-               v
-     Voice Authenticity Result
-               |
-               v
-       User-Facing Interface
+```powershell
+python scripts/import_truevoice_assets.py decibel_truevoice_assets.zip
 ```
 
-The architecture separates the audio intelligence pipeline from the application interface, allowing individual components to be developed and tested independently.
+The imported files should be under `engine/assets/truevoice/`. Once installed, inference loads these local files and does not need a Hugging Face token.
 
-## 🔬 Model Approach
+### 2. Start the backend
 
-The underlying research approach uses a pretrained audio encoder to extract representations from speech and a lightweight classification head to predict whether an audio sample is genuine or synthetic.
+From the repository root, with the Python environment activated:
 
-The detection pipeline is intended to:
-
-1. Accept an audio sample.
-2. Normalize and preprocess the audio into the expected input format.
-3. Extract audio representations using the model's audio encoder.
-4. Pass the representations to the classification head.
-5. Return a prediction through the application.
-
-Actual model performance, supported audio formats, and inference requirements must be validated against the integrated Decibel implementation.
-
-## 📁 Repository Structure
-
-The repository is organized around independently maintainable project components.
-
-```text
-Decibel-/
-├── engine/          # Audio analysis and ML inference
-├── server/          # Backend services and API integration
-├── frontend/        # User interface
-├── scripts/         # Development and model utilities
-├── notebooks/       # Experiments and model evaluation
-├── saved_model/     # Model artifacts, when included
-├── README.md
-└── .gitignore
+```powershell
+python -m uvicorn server.main:app --host 127.0.0.1 --port 8000
 ```
 
-*Note: This is the intended high-level layout; adjust the tree to match the folders currently committed to the repository.*
+Check `http://127.0.0.1:8000/health`. The real service should return `{"engine":"DecibelEngine"}`.
 
-## 🚀 Getting Started
+### 3. Start the dashboard
 
-### Prerequisites
+In a second terminal:
 
-- Git
-- Python and the dependencies specified by the ML engine
-- Node.js and npm if required by the frontend or server
-- Compatible hardware and model access for local inference
-- Hugging Face access and authentication if required by the selected Gemma 4 checkpoint
-
-### Clone the Repository
-
-```bash
-git clone https://github.com/Sarthak-gith/Decibel-.git
-cd Decibel-
+```powershell
+cd web
+npm install
+npm run dev
 ```
 
-Install dependencies and start individual components according to their respective setup instructions.
+Open `http://localhost:3000`, choose **Live audio**, choose **Microphone** or **Tab audio**, then press **Start**. For tab capture, select the tab and enable **Share tab audio** in the browser prompt.
 
-> **Development status:** Exact installation commands, environment variables, and launch instructions should be documented alongside the implemented frontend, server, and ML engine.
+## Modes and data flow
 
-## 🧪 Evaluation
+- **Mock demo** plays a fixed scripted sequence. Its scores are placeholders and do not come from the model.
+- **Live audio** sends microphone or shared-tab PCM to `ws://localhost:8000/stream`. The server makes predictions from rolling 3-second windows about once per second. The `p_fake` value is the model's score; it is not currently calibrated as a real-world probability.
+- **Recorded replay** reads an existing JSONL session with `python tools/replay.py logs/session.jsonl` and serves it on port 8001. Runtime logs are local and are not included in Git.
 
-Reliable voice deepfake detection requires evaluation beyond clean, laboratory-quality recordings.
+The optional scam-intent panel uses browser speech recognition and a local Ollama model. It is separate from voice authenticity scoring.
 
-Important evaluation areas include:
+## Model status and validation
 
-- Classification accuracy, precision, recall, and F1-score
-- Equal Error Rate (EER)
-- Performance on unseen speakers and voice-generation systems
-- Robustness to compression, noise, and different recording devices
-- Inference latency and resource consumption
+The classifier was trained as a linear probe over ASVspoof 2019 LA data. Older TrueVoice notebooks report an evaluation on ASVspoof 2021 LA, but that result is not evidence that this exported model performs reliably on YouTube, browser-tab playback, phone calls, or current voice-cloning systems. The current local engine has passed synthetic inference smoke checks; that only verifies that the model runs.
 
-Benchmark results will be reported once the integrated Decibel pipeline has been evaluated under reproducible conditions.
+Before treating DECIBEL as a detector, evaluate it on labeled audio that represents its intended use. Keep calibration and final test speakers, sources, and fake-voice generators separate. The evaluation must reproduce live inference's rolling 3-second windows, select a decision threshold only on calibration data, and report false-positive and false-negative rates on a held-out test set. The existing `scripts/evaluate_truevoice.py` evaluates whole clips and selects/reports a threshold on the same manifest, so it is useful for exploration but is not yet a valid independent live calibration workflow.
 
-## 🛣️ Roadmap
+## Future target
 
-- [ ] Establish a reliable audio preprocessing and inference pipeline.
-- [ ] Integrate the classification engine with the backend.
-- [ ] Connect the frontend to the detection API.
-- [ ] Support practical audio submission and clear prediction results.
-- [ ] Evaluate robustness across recording conditions and synthetic voice sources.
-- [ ] Improve error handling, inference performance, and user experience.
-- [ ] Document reproducible setup and evaluation procedures.
+1. **Build a representative labeled test set.** Include ordinary human speech and deepfakes across speakers, generators, microphones, browser-tab playback, and common codecs.
+2. **Add streaming-aware calibration and evaluation.** Match the live window/hop behavior, tune a threshold on a calibration split, then report false alarms and missed fakes on a speaker/source-separated holdout set.
+3. **Make uncertainty clear in the UI.** Show when a score is experimental or unstable, distinguish low audio quality from a model verdict, and avoid presenting an unvalidated score as a definitive identity check.
+4. **Improve real-world coverage.** Add languages, accents, recording conditions, and generators only after measuring performance for each group and condition.
+5. **Keep privacy and operations explicit.** Document audio/transcript handling, keep local inference as the default, and make model/backend health visible before a live session starts.
 
-## 🤝 Contributing
-
-Decibel is developed as a collaborative project. Contributors should work on focused feature branches and submit pull requests for review before merging into `main`.
-
-Suggested areas of contribution:
-
-- Audio processing and ML inference
-- Frontend development
-- Backend and API integration
-- Testing and model evaluation
-- Documentation and developer tooling
-
-## ⚠️ Responsible Use
-
-Decibel is intended to support voice authenticity assessment, not to establish identity or determine fraud conclusively. Predictions may be incorrect, particularly for unfamiliar speakers, new synthesis methods, or poor-quality recordings. Results should be interpreted alongside other available evidence.
-
-
----
-
-**Decibel — Listen closely. Detect intelligently.**
-
-## 🏆 Achievement
+## Achievement
 
 🥈 **2nd Place — Android Club VIT Chennai Hacktoberfest 2026 Hack Day**
 
-Recognized for the Decibel project in the **Best Use of Gemma 4** track.
+Recognized in the **Best Use of Gemma 4** track.
+
+## License
+
+The source code is licensed under MIT. The original TrueVoice notebooks and third-party models, datasets, and libraries remain subject to their respective licenses.

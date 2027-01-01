@@ -16,6 +16,7 @@ python -m venv .venv
 python -m pip install --upgrade pip
 python -m pip install --index-url https://download.pytorch.org/whl/cu130 "torch==2.11.0+cu130"
 python -m pip install "transformers==5.18.0" "accelerate==1.15.0" "safetensors==0.8.0" "huggingface-hub==1.33.0" numpy
+python -m pip install "uvicorn[standard]"  # includes Uvicorn's WebSocket support for live audio
 python scripts/import_truevoice_assets.py decibel_truevoice_assets.zip
 ```
 

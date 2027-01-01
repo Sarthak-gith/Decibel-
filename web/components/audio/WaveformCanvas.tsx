@@ -45,8 +45,9 @@ export default function WaveformCanvas({ analyser, threat }: WaveformCanvasProps
       let x = 0;
 
       for (let i = 0; i < bufferLength; i++) {
-        const v = dataArray[i] / 128.0;
-        const y = v * (height / 2);
+        // Boost only the display so quiet mic input is visible; captured audio is unchanged.
+        const sample = Math.max(-1, Math.min(1, ((dataArray[i] - 128) / 128) * 8));
+        const y = height / 2 - sample * (height / 2);
 
         if (i === 0) {
           ctx.moveTo(x, y);

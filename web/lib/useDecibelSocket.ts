@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { startStream } from "./audioStream";
+import { startMicrophoneMonitor, startStream } from "./audioStream";
 import { startMock } from "./mock";
 import { useDecibelStore } from "./store";
 import type { DecibelPayload, DecibelState } from "./types";
@@ -80,12 +80,28 @@ export function useDecibelSocket() {
         return;
       }
       useDecibelStore.getState().ingest(payload);
-      if (payload.state === "DISCONNECTED") setError("Connection lost. Waiting for the audio layer to reconnect.");
+      if (payload.state === "DISCONNECTED") {
+        const closeCode = typeof payload.closeCode === "number" ? ` (WebSocket ${payload.closeCode})` : "";
+        const closeReason = typeof payload.closeReason === "string" && payload.closeReason
+          ? `: ${payload.closeReason}`
+          : "";
+        setError(`Live audio connection lost${closeCode}${closeReason}. Retrying the local audio service.`);
+      }
       else if (payload.state) setError(null);
     };
     try {
       let next: StreamHandle;
-      if (mode === "mock") next = startMock(onMessage);
+      if (mode === "mock") {
+        const microphone = await startMicrophoneMonitor();
+        const simulation = startMock(onMessage);
+        next = {
+          analyser: microphone.analyser,
+          stop: () => {
+            simulation.stop();
+            microphone.stop();
+          },
+        };
+      }
       else if (mode === "live") next = await startStream("ws://localhost:8000/stream", onMessage, source);
       else {
         // P2's tools/replay.py streams recorded JSON without capturing audio.

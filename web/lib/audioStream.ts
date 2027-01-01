@@ -1,3 +1,44 @@
+export async function startMicrophoneMonitor(): Promise<{
+  stop(): void;
+  analyser: AnalyserNode;
+}> {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: {
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+      channelCount: 1,
+    },
+  });
+  let audioCtx: AudioContext | undefined;
+
+  try {
+    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+    audioCtx = new AudioContextClass({ sampleRate: 16000 });
+    await audioCtx.resume();
+    const analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 2048;
+    const sourceNode = audioCtx.createMediaStreamSource(stream);
+    const silentOutput = audioCtx.createGain();
+    silentOutput.gain.value = 0;
+    sourceNode.connect(analyser);
+    analyser.connect(silentOutput);
+    silentOutput.connect(audioCtx.destination);
+
+    return {
+      analyser,
+      stop: () => {
+        stream.getTracks().forEach((track) => track.stop());
+        if (audioCtx && audioCtx.state !== "closed") void audioCtx.close();
+      },
+    };
+  } catch (error) {
+    stream.getTracks().forEach((track) => track.stop());
+    if (audioCtx && audioCtx.state !== "closed") void audioCtx.close();
+    throw error;
+  }
+}
+
 export async function startStream(
   url: string,
   onMessage: (m: any) => void,
@@ -12,6 +53,7 @@ export async function startStream(
   let bufferIndex = 0;
   let shouldReconnect = true;
   let reconnectDelay = 1000;
+  let reconnectTimer: number | undefined;
   let recognition: any = null;
 
   if (source === "mic") {
@@ -36,6 +78,12 @@ export async function startStream(
   const sourceNode = audioCtx.createMediaStreamSource(stream);
   sourceNode.connect(workletNode);
   sourceNode.connect(analyser);
+  // Keep the worklet pulled by the audio graph without monitoring the mic.
+  const silentOutput = audioCtx.createGain();
+  silentOutput.gain.value = 0;
+  workletNode.connect(silentOutput);
+  analyser.connect(silentOutput);
+  silentOutput.connect(audioCtx.destination);
 
   function connectWebSocket() {
     if (!shouldReconnect) return;
@@ -45,9 +93,10 @@ export async function startStream(
       try { onMessage(JSON.parse(e.data)); } 
       catch (err) { onMessage(e.data); }
     };
-    ws.onclose = () => {
-      onMessage({ type: "status", state: "DISCONNECTED", ts: Date.now() });
-      setTimeout(connectWebSocket, reconnectDelay);
+    ws.onclose = (event) => {
+      if (!shouldReconnect) return;
+      onMessage({ type: "status", state: "DISCONNECTED", ts: Date.now(), closeCode: event.code, closeReason: event.reason });
+      reconnectTimer = window.setTimeout(connectWebSocket, reconnectDelay);
       reconnectDelay = Math.min(reconnectDelay * 2, 10000);
     };
     ws.onerror = () => ws.close();
@@ -98,6 +147,7 @@ export async function startStream(
     ws,
     stop: () => {
       shouldReconnect = false;
+      if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
       stream.getTracks().forEach(t => t.stop());
       audioCtx.close();
       if (ws) ws.close();
